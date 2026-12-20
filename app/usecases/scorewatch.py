@@ -1,4 +1,5 @@
 import datetime
+import html
 import io
 import os
 import tempfile
@@ -182,7 +183,7 @@ async def generate_score_upload_resources(
             r"<% score.is_fc_html %>",
             "is-fc" if score_data["full_combo"] else "",
         )
-        template = template.replace(r"<% user.username %>", username)
+        template = template.replace(r"<% user.username %>", html.escape(username))
         template = template.replace(
             r"<% user.country_code %>",
             score_data["user"]["country"].lower(),
@@ -223,9 +224,10 @@ async def generate_score_upload_resources(
             r"<% score.grade_upper %>",
             score_data["rank"].replace("H", ""),
         )
-        template = template.replace(r"<% beatmap.name %>", title)
-        template = template.replace(r"<% beatmap.artist %>", artist)
-        template = template.replace(r"<% beatmap.version %>", difficulty_name)
+        # Names come from the staff member's command, the player or the map's file: text, not markup.
+        template = template.replace(r"<% beatmap.name %>", html.escape(title))
+        template = template.replace(r"<% beatmap.artist %>", html.escape(artist))
+        template = template.replace(r"<% beatmap.version %>", html.escape(difficulty_name))
         template = template.replace(
             r"<% beatmap.difficulty %>",
             f"{performance_data['stars']:.2f}",
