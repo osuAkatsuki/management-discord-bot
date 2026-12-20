@@ -227,7 +227,9 @@ async def generate_score_upload_resources(
         # Names come from the staff member's command, the player or the map's file: text, not markup.
         template = template.replace(r"<% beatmap.name %>", html.escape(title))
         template = template.replace(r"<% beatmap.artist %>", html.escape(artist))
-        template = template.replace(r"<% beatmap.version %>", html.escape(difficulty_name))
+        template = template.replace(
+            r"<% beatmap.version %>", html.escape(difficulty_name),
+        )
         template = template.replace(
             r"<% beatmap.difficulty %>",
             f"{performance_data['stars']:.2f}",
