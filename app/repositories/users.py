@@ -2,6 +2,7 @@ from typing import cast
 from typing import TypedDict
 
 from app import state
+from app.common import settings
 
 
 class User(TypedDict):
@@ -11,7 +12,8 @@ class User(TypedDict):
 
 async def fetch_one(_type: str, user_id: int | str) -> User | None:
     res = await state.http_client.get(
-        f"https://akatsuki.gg/api/v1/users/full?{_type}={user_id}",
+        f"{settings.APP_API_URL}/v1/users/full",
+        params={_type: user_id},
     )
     resp = res.json()
 
