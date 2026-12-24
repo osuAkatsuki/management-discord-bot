@@ -40,6 +40,14 @@ WRITE_DB_USE_SSL = read_bool(os.environ["WRITE_DB_USE_SSL"])
 WRITE_DB_CA_CERTIFICATE = os.environ["WRITE_DB_CA_CERTIFICATE"]
 INITIALLY_AVAILABLE_WRITE_DB = os.environ["INITIALLY_AVAILABLE_WRITE_DB"]
 
+# Akatsuki's MySQL database, which has the plays that staff are asked about whether they were made on a touchscreen.
+# Without a host, staff aren't asked.
+AKATSUKI_DB_HOST = os.environ.get("AKATSUKI_DB_HOST", "")
+AKATSUKI_DB_PORT = int(os.environ.get("AKATSUKI_DB_PORT", "3306"))
+AKATSUKI_DB_USER = os.environ.get("AKATSUKI_DB_USER", "")
+AKATSUKI_DB_PASS = os.environ.get("AKATSUKI_DB_PASS", "")
+AKATSUKI_DB_NAME = os.environ.get("AKATSUKI_DB_NAME", "akatsuki")
+
 # TODO: per-database settings?
 DB_POOL_MIN_SIZE = int(os.environ["DB_POOL_MIN_SIZE"])
 DB_POOL_MAX_SIZE = int(os.environ["DB_POOL_MAX_SIZE"])

@@ -1,7 +1,9 @@
 aiobotocore
 aiosu
+asyncmy
 asyncpg
 blend_modes
+cryptography
 databases
 discord
 httpx

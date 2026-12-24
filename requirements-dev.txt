@@ -1,6 +1,7 @@
 black
 mypy
 pre-commit
+pytest
 reorder-python-imports
 types-aiobotocore[s3]
 types-Pillow
