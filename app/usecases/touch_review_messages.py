@@ -19,9 +19,9 @@ OUTCOMES = {
     Outcome.NOT_TOUCH: "Not touch",
 }
 WHAT_ANSWERS_DO = """\
-**Touch player**: saves all plays above as touch. We won't ask about this player again.
-**Only some plays**: you pick which ones were touch. The others are saved as not touch.
-**Not touch**: saves all plays above as not touch. We may ask about their other plays."""
+**Touch player**: all TD-seeming plays (future and past) will be marked as TD.
+**Only some plays**: you pick which ones were TD. The others are saved as not TD.
+**Not touch**: saves all plays above as non-TD. We may ask about their other plays."""
 
 
 async def create_embed(review_id: int) -> discord.Embed:
