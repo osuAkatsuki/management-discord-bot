@@ -120,7 +120,10 @@ async def fetch_players_to_ask_about(limit: int) -> list[int]:
 
 
 async def create(user_id: int, max_plays: int) -> int:
-    """Creates a review of the player's best plays that staff weren't asked about."""
+    """Creates a review of the player's best plays that staff weren't asked about.
+
+    Other attempts at the same beatmap come last, since they tell staff less than plays on other ones.
+    """
     async with _database().transaction():
         review_id = await _database().execute(
             "INSERT INTO touch_reviews (user_id) VALUES (:user_id)",
@@ -131,7 +134,7 @@ async def create(user_id: int, max_plays: int) -> int:
             UPDATE touch_detections
             INNER JOIN (
                 WITH plays AS (
-                    SELECT touch_detections.playstyle, touch_detections.score_id, scores.pp
+                    SELECT touch_detections.playstyle, touch_detections.score_id, scores.completed, scores.pp
                     FROM touch_detections
                     INNER JOIN scores ON scores.id = touch_detections.score_id
                     WHERE touch_detections.playstyle = 0
@@ -139,7 +142,7 @@ async def create(user_id: int, max_plays: int) -> int:
                     AND scores.userid = :user_id
                     AND scores.completed IN (2, 3)
                     UNION ALL
-                    SELECT touch_detections.playstyle, touch_detections.score_id, scores_relax.pp
+                    SELECT touch_detections.playstyle, touch_detections.score_id, scores_relax.completed, scores_relax.pp
                     FROM touch_detections
                     INNER JOIN scores_relax ON scores_relax.id = touch_detections.score_id
                     WHERE touch_detections.playstyle = 1
@@ -149,7 +152,7 @@ async def create(user_id: int, max_plays: int) -> int:
                 )
                 SELECT plays.playstyle, plays.score_id
                 FROM plays
-                ORDER BY plays.pp DESC, plays.score_id
+                ORDER BY plays.completed = 3 DESC, plays.pp DESC, plays.score_id
                 LIMIT :max_plays
             ) AS best USING (playstyle, score_id)
             SET touch_detections.review_id = :review_id
@@ -197,7 +200,7 @@ async def set_message(review_id: int, discord_message_id: int) -> None:
 
 
 async def fetch_plays(review_id: int) -> list[Play]:
-    """The plays that a review is about, from most to least pp."""
+    """The plays that a review is about. The best one on each beatmap comes first, and then those with more pp."""
     query = """
         WITH plays AS (
             SELECT
@@ -205,6 +208,7 @@ async def fetch_plays(review_id: int) -> list[Play]:
                 touch_detections.score_id,
                 touch_detections.is_touch,
                 scores.mods,
+                scores.completed,
                 scores.pp,
                 scores.beatmap_md5
             FROM touch_detections
@@ -217,6 +221,7 @@ async def fetch_plays(review_id: int) -> list[Play]:
                 touch_detections.score_id,
                 touch_detections.is_touch,
                 scores_relax.mods,
+                scores_relax.completed,
                 scores_relax.pp,
                 scores_relax.beatmap_md5
             FROM touch_detections
@@ -234,7 +239,7 @@ async def fetch_plays(review_id: int) -> list[Play]:
             beatmaps.song_name
         FROM plays
         LEFT JOIN beatmaps ON beatmaps.beatmap_md5 = plays.beatmap_md5
-        ORDER BY plays.pp DESC, plays.score_id
+        ORDER BY plays.completed = 3 DESC, plays.pp DESC, plays.score_id
     """
     plays = await _database().fetch_all(query, {"review_id": review_id})
     return cast(list[Play], plays)
