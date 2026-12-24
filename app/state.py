@@ -11,6 +11,8 @@ if TYPE_CHECKING:
 
 read_database: Database
 write_database: Database
+# None if AKATSUKI_DB_HOST isn't set
+akatsuki_database: Database | None = None
 http_client: AsyncClient
 webdriver: WebDriver
 s3_client: S3Client

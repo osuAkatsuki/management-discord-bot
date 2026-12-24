@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import base64
 import io
+import logging
 import os
 import ssl
 import sys
@@ -15,6 +16,7 @@ import httpx
 from aiosu.models.mods import Mod
 from discord import app_commands
 from discord.ext import commands
+from discord.ext import tasks
 
 # add .. to path
 srv_root = os.path.join(os.path.dirname(__file__), "..")
@@ -22,8 +24,10 @@ srv_root = os.path.join(os.path.dirname(__file__), "..")
 sys.path.append(srv_root)
 
 from app import osu_replays, logger
+from app.common import touch_views
 from app.common import views
 from app.usecases import scorewatch
+from app.usecases import touch_reviews
 from app.common import settings
 from app.adapters import database
 from app.adapters import webdriver
@@ -133,6 +137,33 @@ async def on_ready() -> None:
         )
 
     await bot.tree.sync()
+
+    if settings.AKATSUKI_DB_HOST and not ask_staff_about_touch_plays.is_running():
+        state.akatsuki_database = database.Database(
+            database.dsn(
+                scheme="mysql+asyncmy",
+                user=settings.AKATSUKI_DB_USER,
+                password=settings.AKATSUKI_DB_PASS,
+                host=settings.AKATSUKI_DB_HOST,
+                port=settings.AKATSUKI_DB_PORT,
+                database=settings.AKATSUKI_DB_NAME,
+            ),
+            db_ssl=False,
+            min_pool_size=settings.DB_POOL_MIN_SIZE,
+            max_pool_size=settings.DB_POOL_MAX_SIZE,
+        )
+        await state.akatsuki_database.connect()
+        bot.add_dynamic_items(touch_views.TouchReviewButton)
+        _ = ask_staff_about_touch_plays.start()
+
+
+@tasks.loop(minutes=5)
+async def ask_staff_about_touch_plays() -> None:
+    try:
+        await touch_reviews.ask_staff(bot)
+    except Exception:
+        # An error that leaves here would end the loop
+        logging.exception("Failed to ask staff about touch plays")
 
 
 @bot.tree.command(
