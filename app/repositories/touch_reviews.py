@@ -6,8 +6,10 @@ from typing import TypedDict
 from app import state
 from app.adapters.database import Database
 
-# Banned and restricted players don't have it
-NORMAL_PRIVILEGE = 1 << 0
+# Restricted players don't have it
+PUBLIC_PRIVILEGE = 1 << 0
+# Banned players have neither this nor the public one
+LOG_IN_PRIVILEGE = 1 << 1
 MANAGE_USERS_PRIVILEGE = 1 << 4
 
 MIN_PLAYS_TO_ASK = 3
@@ -24,6 +26,7 @@ class Review(TypedDict):
     id: int
     user_id: int
     username: str
+    is_restricted: int
     outcome: str | None
     decided_by_username: str | None
 
@@ -66,8 +69,8 @@ async def fetch_staff_id(discord_user_id: int) -> int | None:
 async def fetch_players_to_ask_about(limit: int) -> list[int]:
     """Players with enough plays that staff weren't asked about, or with one of their top plays among these.
 
-    Leaves out who staff confirmed as a touch player already, who they still have a question about, and who is banned or
-    restricted.
+    Leaves out who staff confirmed as a touch player already, who they still have a question about, and who is banned.
+    Restricted players are included, since a touch play without TD can go over the pp cap, which restricts them.
     """
     # Whether a play is a top play is only looked up in the 10 best ones above it, so it costs the same for everyone.
     query = """
@@ -83,7 +86,7 @@ async def fetch_players_to_ask_about(limit: int) -> list[int]:
             ) IS NULL AS is_top_play
             FROM touch_detections
             INNER JOIN scores ON scores.id = touch_detections.score_id
-            INNER JOIN users ON users.id = scores.userid AND users.privileges & :normal
+            INNER JOIN users ON users.id = scores.userid AND users.privileges & :log_in
             LEFT JOIN touch_players ON touch_players.user_id = scores.userid
             LEFT JOIN touch_reviews
                 ON touch_reviews.user_id = scores.userid
@@ -105,7 +108,7 @@ async def fetch_players_to_ask_about(limit: int) -> list[int]:
             ) IS NULL AS is_top_play
             FROM touch_detections
             INNER JOIN scores_relax ON scores_relax.id = touch_detections.score_id
-            INNER JOIN users ON users.id = scores_relax.userid AND users.privileges & :normal
+            INNER JOIN users ON users.id = scores_relax.userid AND users.privileges & :log_in
             LEFT JOIN touch_players ON touch_players.user_id = scores_relax.userid
             LEFT JOIN touch_reviews
                 ON touch_reviews.user_id = scores_relax.userid
@@ -125,7 +128,7 @@ async def fetch_players_to_ask_about(limit: int) -> list[int]:
     """
     values = {
         "last_top_play": TOP_PLAYS - 1,
-        "normal": NORMAL_PRIVILEGE,
+        "log_in": LOG_IN_PRIVILEGE,
         "min_plays": MIN_PLAYS_TO_ASK,
         "limit": limit,
     }
@@ -189,6 +192,7 @@ async def fetch_one(review_id: int) -> Review | None:
             touch_reviews.id,
             touch_reviews.user_id,
             players.username,
+            players.privileges & :public = 0 AS is_restricted,
             touch_reviews.outcome,
             staff.username AS decided_by_username
         FROM touch_reviews
@@ -196,7 +200,10 @@ async def fetch_one(review_id: int) -> Review | None:
         LEFT JOIN users AS staff ON staff.id = touch_reviews.decided_by_user_id
         WHERE touch_reviews.id = :review_id
     """
-    review = await _database().fetch_one(query, {"review_id": review_id})
+    review = await _database().fetch_one(
+        query,
+        {"review_id": review_id, "public": PUBLIC_PRIVILEGE},
+    )
     return cast(Review | None, review)
 
 

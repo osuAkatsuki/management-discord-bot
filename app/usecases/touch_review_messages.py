@@ -47,6 +47,10 @@ def format_embed(
             ],
         ),
     )
+    embed.add_field(
+        name="Account",
+        value="Restricted" if review["is_restricted"] else "Not restricted",
+    )
     embed.set_thumbnail(url=f"https://a.akatsuki.gg/{review['user_id']}")
     if review["outcome"] is not None:
         embed.add_field(
