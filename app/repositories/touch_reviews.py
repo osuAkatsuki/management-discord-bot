@@ -193,7 +193,7 @@ async def fetch_one(review_id: int) -> Review | None:
             staff.username AS decided_by_username
         FROM touch_reviews
         INNER JOIN users AS players ON players.id = touch_reviews.user_id
-        LEFT JOIN users AS staff ON staff.id = touch_reviews.decided_by
+        LEFT JOIN users AS staff ON staff.id = touch_reviews.decided_by_user_id
         WHERE touch_reviews.id = :review_id
     """
     review = await _database().fetch_one(query, {"review_id": review_id})
@@ -300,7 +300,7 @@ async def fetch_marked_passes(user_id: int) -> MarkedPasses:
 async def decide(
     review_id: int,
     outcome: Outcome,
-    decided_by: int,
+    decided_by_user_id: int,
     touch_plays: set[tuple[int, int]],
 ) -> bool:
     """Saves what staff answered. False if the review has an answer already.
@@ -315,13 +315,13 @@ async def decide(
         await _database().execute(
             """
             UPDATE touch_reviews
-            SET outcome = :outcome, decided_by = :decided_by, decided_at = UTC_TIMESTAMP()
+            SET outcome = :outcome, decided_by_user_id = :decided_by_user_id, decided_at = UTC_TIMESTAMP()
             WHERE id = :review_id
             """,
             {
                 "review_id": review_id,
                 "outcome": outcome.value,
-                "decided_by": decided_by,
+                "decided_by_user_id": decided_by_user_id,
             },
         )
         await _database().execute(
@@ -349,11 +349,14 @@ async def decide(
         if outcome is Outcome.TOUCH_PLAYER:
             await _database().execute(
                 """
-                INSERT INTO touch_players (user_id, confirmed_by)
-                VALUES (:user_id, :confirmed_by)
+                INSERT INTO touch_players (user_id, confirmed_by_user_id)
+                VALUES (:user_id, :confirmed_by_user_id)
                 ON DUPLICATE KEY UPDATE user_id = user_id
                 """,
-                {"user_id": review["user_id"], "confirmed_by": decided_by},
+                {
+                    "user_id": review["user_id"],
+                    "confirmed_by_user_id": decided_by_user_id,
+                },
             )
     return True
 
@@ -366,7 +369,7 @@ async def undo(review_id: int) -> bool:
             return False
 
         await _database().execute(
-            "UPDATE touch_reviews SET outcome = NULL, decided_by = NULL, decided_at = NULL WHERE id = :review_id",
+            "UPDATE touch_reviews SET outcome = NULL, decided_by_user_id = NULL, decided_at = NULL WHERE id = :review_id",
             {"review_id": review_id},
         )
         await _database().execute(
