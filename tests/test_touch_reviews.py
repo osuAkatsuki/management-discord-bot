@@ -19,6 +19,7 @@ REVIEW: Review = {
     "id": 7,
     "user_id": 1002,
     "username": "player",
+    "is_restricted": 0,
     "outcome": None,
     "decided_by_username": None,
 }
@@ -79,6 +80,27 @@ def test_description_fits_with_the_longest_names() -> None:
     assert len(embed.description) <= MAX_EMBED_DESCRIPTION_LENGTH
 
 
+@pytest.mark.parametrize(
+    ("is_restricted", "account"),
+    [(0, "Not restricted"), (1, "Restricted")],
+)
+def test_staff_see_whether_a_player_is_restricted(
+    is_restricted: int,
+    account: str,
+) -> None:
+    review: Review = {**REVIEW, "is_restricted": is_restricted}
+
+    embed = touch_review_messages.format_embed(
+        review,
+        [PLAY],
+        {"passes": 2, "marked": 1},
+    )
+
+    assert [(field.name, field.value) for field in embed.fields] == [
+        ("Account", account),
+    ]
+
+
 def test_song_name_does_not_break_the_link() -> None:
     line = touch_review_messages.format_play(PLAY)
 
@@ -122,7 +144,7 @@ def test_decision_is_saved_and_shown(repository: MagicMock) -> None:
         touch_plays=set(),
     )
     embed = interaction.message.edit.await_args.kwargs["embed"]
-    assert embed.fields[0].value == "Not touch, by staff"
+    assert embed.fields[-1].value == "Not touch, by staff"
 
 
 def test_who_is_too_late_is_told(repository: MagicMock) -> None:
