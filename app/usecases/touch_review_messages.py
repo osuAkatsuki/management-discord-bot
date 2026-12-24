@@ -18,6 +18,10 @@ OUTCOMES = {
     Outcome.SOME_PLAYS: "Only some plays",
     Outcome.NOT_TOUCH: "Not touch",
 }
+WHAT_ANSWERS_DO = """\
+**Touch player**: all TD-seeming plays (future and past) will be marked as TD.
+**Only some plays**: you pick which ones were TD. The others are saved as not TD.
+**Not touch**: saves all plays above as non-TD. We may ask about their other plays."""
 
 
 async def create_embed(review_id: int) -> discord.Embed:
@@ -57,7 +61,7 @@ def format_embed(
             name="Decision",
             value=f"{OUTCOMES[Outcome(review['outcome'])]}, by {review['decided_by_username']}",
         )
-    embed.set_footer(text="No scores change yet, whatever you choose.")
+    embed.add_field(name="What the answers do", value=WHAT_ANSWERS_DO, inline=False)
     return embed
 
 
