@@ -1,3 +1,4 @@
+import contextlib
 import re
 from typing import Any
 from typing import Self
@@ -58,15 +59,11 @@ class TouchReviewButton(
         if staff_id is None:
             return
 
+        if interaction.message is None:
+            raise ValueError("Buttons are always part of a message")
+
         if self.action == Outcome.SOME_PLAYS:
-            await interaction.followup.send(
-                "Which of them were made on a touchscreen? The others count as not touch.",
-                view=PlaySelectionView(
-                    self.review_id,
-                    await touch_reviews.fetch_plays(self.review_id),
-                ),
-                ephemeral=True,
-            )
+            await self._ask_which_plays(interaction, interaction.message)
             return
 
         if self.action == UNDO:
@@ -78,18 +75,48 @@ class TouchReviewButton(
                 staff_id,
                 touch_plays=set(),
             )
-        await show_decision(interaction, self.review_id, is_saved)
+        await show_decision(interaction, interaction.message, self.review_id, is_saved)
+
+    async def _ask_which_plays(
+        self,
+        interaction: discord.Interaction,
+        question: discord.Message,
+    ) -> None:
+        plays = await touch_reviews.fetch_plays(self.review_id)
+        if not plays:
+            await interaction.followup.send(
+                "None of these plays exist anymore.",
+                ephemeral=True,
+            )
+            return
+
+        await interaction.followup.send(
+            "Which of them were made on a touchscreen? The others count as not touch.",
+            view=PlaySelectionView(self.review_id, plays, question),
+            ephemeral=True,
+        )
 
 
 class PlaySelectionView(discord.ui.View):
-    def __init__(self, review_id: int, plays: list[Play]) -> None:
+    def __init__(
+        self,
+        review_id: int,
+        plays: list[Play],
+        question: discord.Message,
+    ) -> None:
         super().__init__(timeout=PLAY_SELECTION_TIMEOUT_SECONDS)
-        self.add_item(PlaySelect(review_id, plays))
+        self.add_item(PlaySelect(review_id, plays, question))
 
 
 class PlaySelect(discord.ui.Select[Any]):
-    def __init__(self, review_id: int, plays: list[Play]) -> None:
+    def __init__(
+        self,
+        review_id: int,
+        plays: list[Play],
+        question: discord.Message,
+    ) -> None:
         self.review_id = review_id
+        self.question = question
         super().__init__(
             placeholder="Plays made on a touchscreen",
             max_values=len(plays),
@@ -121,8 +148,10 @@ class PlaySelect(discord.ui.Select[Any]):
             staff_id,
             touch_plays,
         )
-        await interaction.delete_original_response()
-        await show_decision(interaction, self.review_id, is_saved)
+        await show_decision(interaction, self.question, self.review_id, is_saved)
+        # Who made the choice may have dismissed it already
+        with contextlib.suppress(discord.NotFound):
+            await interaction.delete_original_response()
 
 
 def create_question_view(review_id: int) -> discord.ui.View:
@@ -153,6 +182,7 @@ async def fetch_staff_id_or_refuse(interaction: discord.Interaction) -> int | No
 
 async def show_decision(
     interaction: discord.Interaction,
+    question: discord.Message,
     review_id: int,
     is_saved: bool,
 ) -> None:
@@ -164,14 +194,8 @@ async def show_decision(
         )
 
     review = await touch_reviews.fetch_one(review_id)
-    if review is None or review["discord_message_id"] is None:
-        raise ValueError(f"Touch review {review_id} has no message")
-    if not isinstance(interaction.channel, discord.TextChannel):
-        raise ValueError("Touch reviews are only sent to text channels")
-
-    is_decided = review["outcome"] is not None
-    message = interaction.channel.get_partial_message(review["discord_message_id"])
-    await message.edit(
+    is_decided = review is not None and review["outcome"] is not None
+    await question.edit(
         embed=await touch_review_messages.create_embed(review_id),
         view=(
             create_decided_view(review_id)

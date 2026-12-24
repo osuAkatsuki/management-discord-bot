@@ -2,7 +2,6 @@ import asyncio
 from unittest.mock import AsyncMock
 from unittest.mock import MagicMock
 
-import discord
 import pytest
 
 from app.common import touch_views
@@ -20,7 +19,6 @@ REVIEW: Review = {
     "id": 7,
     "user_id": 1002,
     "username": "player",
-    "discord_message_id": 123,
     "outcome": None,
     "decided_by_username": None,
 }
@@ -56,10 +54,7 @@ def repository(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 def press(action: str) -> MagicMock:
     interaction = MagicMock()
-    interaction.channel = MagicMock(spec=discord.TextChannel)
-    message = interaction.channel.get_partial_message.return_value
-    message.edit = AsyncMock()
-    interaction.message_edit = message.edit
+    interaction.message.edit = AsyncMock()
     interaction.response.defer = AsyncMock()
     interaction.followup.send = AsyncMock()
 
@@ -112,7 +107,7 @@ def test_only_staff_can_decide(repository: MagicMock) -> None:
         interaction = press(action)
 
         interaction.followup.send.assert_awaited_once()
-        interaction.message_edit.assert_not_awaited()
+        interaction.message.edit.assert_not_awaited()
     repository.decide.assert_not_awaited()
     repository.undo.assert_not_awaited()
 
@@ -126,7 +121,7 @@ def test_decision_is_saved_and_shown(repository: MagicMock) -> None:
         STAFF_ID,
         touch_plays=set(),
     )
-    embed = interaction.message_edit.await_args.kwargs["embed"]
+    embed = interaction.message.edit.await_args.kwargs["embed"]
     assert embed.fields[0].value == "Not touch, by staff"
 
 
@@ -136,4 +131,4 @@ def test_who_is_too_late_is_told(repository: MagicMock) -> None:
     interaction = press("touch_player")
 
     interaction.followup.send.assert_awaited_once()
-    interaction.message_edit.assert_awaited_once()
+    interaction.message.edit.assert_awaited_once()

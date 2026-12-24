@@ -139,20 +139,6 @@ async def on_ready() -> None:
     await bot.tree.sync()
 
     if settings.AKATSUKI_DB_HOST and not ask_staff_about_touch_plays.is_running():
-        state.akatsuki_database = database.Database(
-            database.dsn(
-                scheme="mysql+asyncmy",
-                user=settings.AKATSUKI_DB_USER,
-                password=settings.AKATSUKI_DB_PASS,
-                host=settings.AKATSUKI_DB_HOST,
-                port=settings.AKATSUKI_DB_PORT,
-                database=settings.AKATSUKI_DB_NAME,
-            ),
-            db_ssl=False,
-            min_pool_size=settings.DB_POOL_MIN_SIZE,
-            max_pool_size=settings.DB_POOL_MAX_SIZE,
-        )
-        await state.akatsuki_database.connect()
         bot.add_dynamic_items(touch_views.TouchReviewButton)
         _ = ask_staff_about_touch_plays.start()
 
@@ -160,10 +146,40 @@ async def on_ready() -> None:
 @tasks.loop(minutes=5)
 async def ask_staff_about_touch_plays() -> None:
     try:
+        if state.akatsuki_database is None:
+            state.akatsuki_database = await connect_akatsuki_database()
         await touch_reviews.ask_staff(bot)
     except Exception:
         # An error that leaves here would end the loop
         logging.exception("Failed to ask staff about touch plays")
+
+
+async def connect_akatsuki_database() -> database.Database:
+    akatsuki_database = database.Database(
+        database.dsn(
+            scheme="mysql+asyncmy",
+            user=settings.AKATSUKI_DB_USER,
+            password=settings.AKATSUKI_DB_PASS,
+            host=settings.AKATSUKI_DB_HOST,
+            port=settings.AKATSUKI_DB_PORT,
+            database=settings.AKATSUKI_DB_NAME,
+        ),
+        db_ssl=False,
+        min_pool_size=settings.DB_POOL_MIN_SIZE,
+        max_pool_size=settings.DB_POOL_MAX_SIZE,
+    )
+    await akatsuki_database.connect()
+    return akatsuki_database
+
+
+@bot.event
+async def on_raw_message_delete(event: discord.RawMessageDeleteEvent) -> None:
+    """Has a question about touch plays sent again if it's deleted, since its player is only asked about once at a time."""
+    if (
+        state.akatsuki_database is not None
+        and event.channel_id == settings.ADMIN_REPORT_CHANNEL_ID
+    ):
+        await touch_reviews.forget_message(event.message_id)
 
 
 @bot.tree.command(

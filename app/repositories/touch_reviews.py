@@ -6,6 +6,8 @@ from typing import TypedDict
 from app import state
 from app.adapters.database import Database
 
+# Banned and restricted players don't have it
+NORMAL_PRIVILEGE = 1 << 0
 MANAGE_USERS_PRIVILEGE = 1 << 4
 
 MIN_PLAYS_TO_ASK = 3
@@ -22,7 +24,6 @@ class Review(TypedDict):
     id: int
     user_id: int
     username: str
-    discord_message_id: int | None
     outcome: str | None
     decided_by_username: str | None
 
@@ -65,53 +66,66 @@ async def fetch_staff_id(discord_user_id: int) -> int | None:
 async def fetch_players_to_ask_about(limit: int) -> list[int]:
     """Players with enough plays that staff weren't asked about, or with one of their top plays among these.
 
-    Leaves out who staff confirmed as a touch player already, and who they still have a question about.
+    Leaves out who staff confirmed as a touch player already, who they still have a question about, and who is banned or
+    restricted.
     """
+    # Whether a play is a top play is only looked up in the 10 best ones above it, so it costs the same for everyone.
     query = """
         WITH unreviewed AS (
             SELECT scores.userid, scores.pp, scores.completed = 3 AND (
-                SELECT COUNT(*)
+                SELECT 1
                 FROM scores AS better
                 WHERE better.userid = scores.userid
                 AND better.play_mode = 0
                 AND better.completed = 3
                 AND better.pp > scores.pp
-            ) < :top_plays AS is_top_play
+                LIMIT 1 OFFSET :last_top_play
+            ) IS NULL AS is_top_play
             FROM touch_detections
             INNER JOIN scores ON scores.id = touch_detections.score_id
+            INNER JOIN users ON users.id = scores.userid AND users.privileges & :normal
+            LEFT JOIN touch_players ON touch_players.user_id = scores.userid
+            LEFT JOIN touch_reviews
+                ON touch_reviews.user_id = scores.userid
+                AND touch_reviews.outcome IS NULL
             WHERE touch_detections.playstyle = 0
             AND touch_detections.review_id IS NULL
             AND scores.completed IN (2, 3)
+            AND touch_players.user_id IS NULL
+            AND touch_reviews.id IS NULL
             UNION ALL
             SELECT scores_relax.userid, scores_relax.pp, scores_relax.completed = 3 AND (
-                SELECT COUNT(*)
+                SELECT 1
                 FROM scores_relax AS better
                 WHERE better.userid = scores_relax.userid
                 AND better.play_mode = 0
                 AND better.completed = 3
                 AND better.pp > scores_relax.pp
-            ) < :top_plays AS is_top_play
+                LIMIT 1 OFFSET :last_top_play
+            ) IS NULL AS is_top_play
             FROM touch_detections
             INNER JOIN scores_relax ON scores_relax.id = touch_detections.score_id
+            INNER JOIN users ON users.id = scores_relax.userid AND users.privileges & :normal
+            LEFT JOIN touch_players ON touch_players.user_id = scores_relax.userid
+            LEFT JOIN touch_reviews
+                ON touch_reviews.user_id = scores_relax.userid
+                AND touch_reviews.outcome IS NULL
             WHERE touch_detections.playstyle = 1
             AND touch_detections.review_id IS NULL
             AND scores_relax.completed IN (2, 3)
+            AND touch_players.user_id IS NULL
+            AND touch_reviews.id IS NULL
         )
-        SELECT unreviewed.userid
+        SELECT userid
         FROM unreviewed
-        LEFT JOIN touch_players ON touch_players.user_id = unreviewed.userid
-        LEFT JOIN touch_reviews
-            ON touch_reviews.user_id = unreviewed.userid
-            AND touch_reviews.outcome IS NULL
-        WHERE touch_players.user_id IS NULL
-        AND touch_reviews.id IS NULL
-        GROUP BY unreviewed.userid
-        HAVING COUNT(*) >= :min_plays OR MAX(unreviewed.is_top_play)
-        ORDER BY MAX(unreviewed.pp) DESC
+        GROUP BY userid
+        HAVING COUNT(*) >= :min_plays OR MAX(is_top_play)
+        ORDER BY MAX(pp) DESC
         LIMIT :limit
     """
     values = {
-        "top_plays": TOP_PLAYS,
+        "last_top_play": TOP_PLAYS - 1,
+        "normal": NORMAL_PRIVILEGE,
         "min_plays": MIN_PLAYS_TO_ASK,
         "limit": limit,
     }
@@ -124,40 +138,47 @@ async def create(user_id: int, max_plays: int) -> int:
 
     Other attempts at the same beatmap come last, since they tell staff less than plays on other ones.
     """
+    # Read before the transaction: reading scores as part of an UPDATE would lock them, and with that hold up new ones.
+    query = """
+        WITH plays AS (
+            SELECT touch_detections.playstyle, touch_detections.score_id, scores.completed, scores.pp
+            FROM touch_detections
+            INNER JOIN scores ON scores.id = touch_detections.score_id
+            WHERE touch_detections.playstyle = 0
+            AND touch_detections.review_id IS NULL
+            AND scores.userid = :user_id
+            AND scores.completed IN (2, 3)
+            UNION ALL
+            SELECT touch_detections.playstyle, touch_detections.score_id, scores_relax.completed, scores_relax.pp
+            FROM touch_detections
+            INNER JOIN scores_relax ON scores_relax.id = touch_detections.score_id
+            WHERE touch_detections.playstyle = 1
+            AND touch_detections.review_id IS NULL
+            AND scores_relax.userid = :user_id
+            AND scores_relax.completed IN (2, 3)
+        )
+        SELECT plays.playstyle, plays.score_id
+        FROM plays
+        ORDER BY plays.completed = 3 DESC, plays.pp DESC, plays.score_id
+        LIMIT :max_plays
+    """
+    plays = await _database().fetch_all(
+        query,
+        {"user_id": user_id, "max_plays": max_plays},
+    )
     async with _database().transaction():
         review_id = await _database().execute(
             "INSERT INTO touch_reviews (user_id) VALUES (:user_id)",
             {"user_id": user_id},
         )
-        await _database().execute(
+        await _database().execute_many(
             """
             UPDATE touch_detections
-            INNER JOIN (
-                WITH plays AS (
-                    SELECT touch_detections.playstyle, touch_detections.score_id, scores.completed, scores.pp
-                    FROM touch_detections
-                    INNER JOIN scores ON scores.id = touch_detections.score_id
-                    WHERE touch_detections.playstyle = 0
-                    AND touch_detections.review_id IS NULL
-                    AND scores.userid = :user_id
-                    AND scores.completed IN (2, 3)
-                    UNION ALL
-                    SELECT touch_detections.playstyle, touch_detections.score_id, scores_relax.completed, scores_relax.pp
-                    FROM touch_detections
-                    INNER JOIN scores_relax ON scores_relax.id = touch_detections.score_id
-                    WHERE touch_detections.playstyle = 1
-                    AND touch_detections.review_id IS NULL
-                    AND scores_relax.userid = :user_id
-                    AND scores_relax.completed IN (2, 3)
-                )
-                SELECT plays.playstyle, plays.score_id
-                FROM plays
-                ORDER BY plays.completed = 3 DESC, plays.pp DESC, plays.score_id
-                LIMIT :max_plays
-            ) AS best USING (playstyle, score_id)
-            SET touch_detections.review_id = :review_id
+            SET review_id = :review_id
+            WHERE playstyle = :playstyle
+            AND score_id = :score_id
             """,
-            {"user_id": user_id, "max_plays": max_plays, "review_id": review_id},
+            [{"review_id": review_id, **play} for play in plays],
         )
     return cast(int, review_id)
 
@@ -168,7 +189,6 @@ async def fetch_one(review_id: int) -> Review | None:
             touch_reviews.id,
             touch_reviews.user_id,
             players.username,
-            touch_reviews.discord_message_id,
             touch_reviews.outcome,
             staff.username AS decided_by_username
         FROM touch_reviews
@@ -181,10 +201,12 @@ async def fetch_one(review_id: int) -> Review | None:
 
 
 async def fetch_unsent(limit: int) -> list[int]:
+    """Questions without an answer that have no message, either because it wasn't sent or because it was deleted."""
     query = """
         SELECT id
         FROM touch_reviews
         WHERE discord_message_id IS NULL
+        AND outcome IS NULL
         ORDER BY id
         LIMIT :limit
     """
@@ -196,6 +218,13 @@ async def set_message(review_id: int, discord_message_id: int) -> None:
     await _database().execute(
         "UPDATE touch_reviews SET discord_message_id = :discord_message_id WHERE id = :review_id",
         {"review_id": review_id, "discord_message_id": discord_message_id},
+    )
+
+
+async def forget_message(discord_message_id: int) -> None:
+    await _database().execute(
+        "UPDATE touch_reviews SET discord_message_id = NULL WHERE discord_message_id = :discord_message_id",
+        {"discord_message_id": discord_message_id},
     )
 
 
@@ -346,7 +375,16 @@ async def undo(review_id: int) -> bool:
         )
         if review["outcome"] == Outcome.TOUCH_PLAYER:
             await _database().execute(
-                "DELETE FROM touch_players WHERE user_id = :user_id",
+                """
+                DELETE FROM touch_players
+                WHERE user_id = :user_id
+                AND NOT EXISTS (
+                    SELECT 1
+                    FROM touch_reviews
+                    WHERE touch_reviews.user_id = :user_id
+                    AND touch_reviews.outcome = 'touch_player'
+                )
+                """,
                 {"user_id": review["user_id"]},
             )
     return True

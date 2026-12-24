@@ -30,8 +30,16 @@ async def ask_staff(client: discord.Client) -> None:
         )
 
     for review_id in review_ids:
-        message = await channel.send(
-            embed=await touch_review_messages.create_embed(review_id),
-            view=touch_views.create_question_view(review_id),
-        )
-        await touch_reviews.set_message(review_id, message.id)
+        try:
+            message = await channel.send(
+                embed=await touch_review_messages.create_embed(review_id),
+                view=touch_views.create_question_view(review_id),
+            )
+            await touch_reviews.set_message(review_id, message.id)
+        except Exception:
+            # The others can still be sent, and this one is tried again
+            logger.exception("Failed to send touch review %s", review_id)
+
+
+async def forget_message(discord_message_id: int) -> None:
+    await touch_reviews.forget_message(discord_message_id)
