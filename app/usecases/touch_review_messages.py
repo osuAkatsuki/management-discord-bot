@@ -21,8 +21,7 @@ OUTCOMES = {
 WHAT_ANSWERS_DO = """\
 **Touch player**: saves all plays above as touch. We won't ask about this player again.
 **Only some plays**: you pick which ones were touch. The others are saved as not touch.
-**Not touch**: saves all plays above as not touch. We may ask about their other plays.
-"""
+**Not touch**: saves all plays above as not touch. We may ask about their other plays."""
 
 
 async def create_embed(review_id: int) -> discord.Embed:
