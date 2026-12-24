@@ -96,9 +96,7 @@ def test_staff_see_whether_a_player_is_restricted(
         {"passes": 2, "marked": 1},
     )
 
-    assert [(field.name, field.value) for field in embed.fields] == [
-        ("Account", account),
-    ]
+    assert ("Account", account) in [(field.name, field.value) for field in embed.fields]
 
 
 def test_song_name_does_not_break_the_link() -> None:
@@ -144,7 +142,9 @@ def test_decision_is_saved_and_shown(repository: MagicMock) -> None:
         touch_plays=set(),
     )
     embed = interaction.message.edit.await_args.kwargs["embed"]
-    assert embed.fields[-1].value == "Not touch, by staff"
+    assert ("Decision", "Not touch, by staff") in [
+        (field.name, field.value) for field in embed.fields
+    ]
 
 
 def test_who_is_too_late_is_told(repository: MagicMock) -> None:
