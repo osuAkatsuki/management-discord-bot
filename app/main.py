@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import asyncio
 import base64
 import io
 import logging
@@ -26,6 +27,7 @@ sys.path.append(srv_root)
 from app import osu_replays, logger
 from app.common import touch_views
 from app.common import views
+from app.usecases import akatsuki_plus_roles
 from app.usecases import scorewatch
 from app.usecases import touch_reviews
 from app.common import settings
@@ -141,17 +143,38 @@ async def on_ready() -> None:
     if settings.AKATSUKI_DB_HOST and not ask_staff_about_touch_plays.is_running():
         bot.add_dynamic_items(touch_views.TouchReviewButton)
         _ = ask_staff_about_touch_plays.start()
+    if settings.AKATSUKI_DB_HOST and not update_akatsuki_plus_roles.is_running():
+        _ = update_akatsuki_plus_roles.start()
 
 
 @tasks.loop(minutes=5)
 async def ask_staff_about_touch_plays() -> None:
     try:
-        if state.akatsuki_database is None:
-            state.akatsuki_database = await connect_akatsuki_database()
+        await connect_akatsuki_database_once()
         await touch_reviews.ask_staff(bot)
     except Exception:
         # An error that leaves here would end the loop
         logging.exception("Failed to ask staff about touch plays")
+
+
+@tasks.loop(hours=1)
+async def update_akatsuki_plus_roles() -> None:
+    try:
+        await connect_akatsuki_database_once()
+        await akatsuki_plus_roles.update_roles(bot)
+    except Exception:
+        # An error that leaves here would end the loop
+        logging.exception("Failed to update Akatsuki+ roles")
+
+
+# Held while connecting, since the loops that use the database start at the same time
+akatsuki_database_lock = asyncio.Lock()
+
+
+async def connect_akatsuki_database_once() -> None:
+    async with akatsuki_database_lock:
+        if state.akatsuki_database is None:
+            state.akatsuki_database = await connect_akatsuki_database()
 
 
 async def connect_akatsuki_database() -> database.Database:
