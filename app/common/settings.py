@@ -61,6 +61,10 @@ REPORT_CHANNEL_ID = int(os.environ["REPORT_CHANNEL_ID"])
 ADMIN_REPORT_CHANNEL_ID = int(os.environ["ADMIN_REPORT_CHANNEL_ID"])
 
 AKATSUKI_GUILD_ID = int(os.environ["AKATSUKI_GUILD_ID"])
+# Kept in line with Akatsuki+ of the players who linked their Discord account, when AKATSUKI_DB_HOST is set
+AKATSUKI_PLUS_ROLE_ID = int(
+    os.environ.get("AKATSUKI_PLUS_ROLE_ID", "503292337804410880"),
+)
 
 AKATSUKI_SCOREWATCH_ROLE_ID = int(os.environ["AKATSUKI_SCOREWATCH_ROLE_ID"])
 # Comma-separated Discord user IDs of the scorewatch team. Only they can vote, and a request
